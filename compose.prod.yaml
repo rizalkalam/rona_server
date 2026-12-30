@@ -1,0 +1,90 @@
+# Home server: docker compose -f compose.prod.yaml up -d --build
+name: rona
+
+x-aplikasi: &aplikasi
+  image: rona-api:latest
+  restart: unless-stopped
+  env_file: .env
+  volumes:
+    - data-storage:/var/www/html/storage
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  api:
+    <<: *aplikasi
+    build:
+      context: .
+      target: produksi
+    environment:
+      # Menjalankan migrasi dan menyimpan cache konfigurasi setiap kali container mulai.
+      AUTORUN_ENABLED: "true"
+    ports:
+      - "${API_BIND:-127.0.0.1}:${API_PORT:-8020}:8080"
+
+  antrean:
+    <<: *aplikasi
+    command: ["php", "artisan", "queue:work", "--tries=3", "--max-time=3600"]
+    stop_signal: SIGTERM
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "healthcheck-queue"]
+      start_period: 10s
+
+  penjadwal:
+    <<: *aplikasi
+    command: ["php", "artisan", "schedule:work"]
+    stop_signal: SIGTERM
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "healthcheck-schedule"]
+      start_period: 10s
+
+  # Tidak membuka port. Hanya container lain yang bisa mengakses database.
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE}
+      MYSQL_USER: ${DB_USERNAME}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+    volumes:
+      - data-db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # Bawaannya hanya bisa dibuka dari server itu sendiri.
+  swagger:
+    image: swaggerapi/swagger-ui:latest
+    restart: unless-stopped
+    environment:
+      SWAGGER_JSON: /docs/openapi.yaml
+    volumes:
+      - ./docs:/docs:ro
+    ports:
+      - "${SWAGGER_BIND:-127.0.0.1}:${SWAGGER_PORT:-8021}:8080"
+
+  # Opsional: --profile tunnel
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    profiles: [tunnel]
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  data-db:
+  data-storage:

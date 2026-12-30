@@ -1,0 +1,317 @@
+openapi: 3.0.3
+info:
+  title: API rona.
+  version: 1.0.0
+  description: |
+    API akun dan konten edukasi untuk aplikasi Android rona.
+
+    Usia, jawaban, hasil cek risiko, dan pengingat **tidak pernah** dikirim ke server.
+
+    Cara mencoba endpoint yang butuh token: jalankan **POST /auth/daftar** atau **POST /auth/masuk**,
+    salin nilai `token`, tekan **Authorize**, lalu tempel. Pakai data contoh, bukan data orang sungguhan.
+servers:
+  - url: '{alamat}/api/v1'
+    description: Ganti alamat kalau server tidak berjalan di komputer ini
+    variables:
+      alamat:
+        default: http://localhost:8000
+tags:
+  - name: Akun
+  - name: Profil
+  - name: Konten
+    description: Tahap 2
+security:
+  - token: []
+paths:
+  /auth/daftar:
+    post:
+      tags: [Akun]
+      summary: Daftar akun
+      operationId: daftar
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DaftarRequest' }
+      responses:
+        '201':
+          description: Akun dibuat dan pengguna langsung masuk
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sesi' }
+        '422': { $ref: '#/components/responses/IsianSalah' }
+        '429': { $ref: '#/components/responses/TerlaluSering' }
+  /auth/masuk:
+    post:
+      tags: [Akun]
+      summary: Masuk
+      operationId: masuk
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MasukRequest' }
+      responses:
+        '200':
+          description: Berhasil masuk
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sesi' }
+        '401':
+          description: Email atau kata sandi salah. Pesannya sama untuk keduanya
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pesan' }
+              example: { message: Email atau kata sandi salah. }
+        '422': { $ref: '#/components/responses/IsianSalah' }
+        '429': { $ref: '#/components/responses/TerlaluSering' }
+  /auth/lupa-sandi:
+    post:
+      tags: [Akun]
+      summary: Minta tautan pemulihan kata sandi
+      description: Jawabannya selalu sama untuk email terdaftar maupun tidak. Kata sandi baru diisi di halaman web dari tautan email.
+      operationId: lupaSandi
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LupaSandiRequest' }
+      responses:
+        '200':
+          description: Permintaan diterima
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pesan' }
+              example: { message: 'Kalau email ini terdaftar, tautan pemulihan sudah dikirim.' }
+        '422': { $ref: '#/components/responses/IsianSalah' }
+        '429': { $ref: '#/components/responses/TerlaluSering' }
+  /auth/keluar:
+    post:
+      tags: [Akun]
+      summary: Keluar dari akun
+      description: Menghapus token yang sedang dipakai.
+      operationId: keluar
+      responses:
+        '204': { description: Berhasil keluar }
+        '401': { $ref: '#/components/responses/TanpaToken' }
+  /profil:
+    get:
+      tags: [Profil]
+      summary: Lihat profil
+      operationId: lihatProfil
+      responses:
+        '200':
+          description: Profil pengguna
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/TanpaToken' }
+    patch:
+      tags: [Profil]
+      summary: Ubah profil
+      description: Kirim salah satu kolom atau keduanya.
+      operationId: ubahProfil
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UbahProfilRequest' }
+      responses:
+        '200':
+          description: Profil setelah diubah
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/TanpaToken' }
+        '422': { $ref: '#/components/responses/IsianSalah' }
+    delete:
+      tags: [Profil]
+      summary: Hapus akun (usulan)
+      description: Menghapus akun beserta semua tokennya.
+      operationId: hapusAkun
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HapusAkunRequest' }
+      responses:
+        '204': { description: Akun terhapus }
+        '401': { $ref: '#/components/responses/TanpaToken' }
+        '422': { $ref: '#/components/responses/IsianSalah' }
+        '429': { $ref: '#/components/responses/TerlaluSering' }
+  /konten:
+    get:
+      tags: [Konten]
+      summary: Ambil semua konten edukasi
+      description: Simpan nilai header `ETag`, lalu kirim kembali lewat `If-None-Match`.
+      operationId: ambilKonten
+      security: []
+      parameters:
+        - name: If-None-Match
+          in: header
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: Seluruh konten
+          headers:
+            ETag:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Konten' }
+        '304': { description: Konten belum berubah }
+        '429': { $ref: '#/components/responses/TerlaluSering' }
+components:
+  securitySchemes:
+    token:
+      type: http
+      scheme: bearer
+  responses:
+    TanpaToken:
+      description: Token tidak ada atau tidak berlaku
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Pesan' }
+          example: { message: Sesi tidak berlaku. Silakan masuk lagi. }
+    IsianSalah:
+      description: Isian tidak valid
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/KesalahanIsian' }
+    TerlaluSering:
+      description: Terlalu banyak percobaan
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Pesan' }
+  schemas:
+    DaftarRequest:
+      type: object
+      required: [nama_panggilan, email, password]
+      properties:
+        nama_panggilan: { type: string, maxLength: 50, example: Ais }
+        email: { type: string, format: email, maxLength: 255, example: ais@example.com }
+        password: { type: string, format: password, minLength: 8, maxLength: 72, example: rahasia123 }
+    MasukRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, example: ais@example.com }
+        password: { type: string, format: password, example: rahasia123 }
+    LupaSandiRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email, example: ais@example.com }
+    UbahProfilRequest:
+      type: object
+      minProperties: 1
+      properties:
+        nama_panggilan: { type: string, maxLength: 50, example: Aisyah }
+        email: { type: string, format: email, maxLength: 255, example: ais@example.com }
+    HapusAkunRequest:
+      type: object
+      required: [password]
+      properties:
+        password: { type: string, format: password, example: rahasia123 }
+    User:
+      type: object
+      required: [id, nama_panggilan, email]
+      properties:
+        id: { type: integer, format: int64, example: 1 }
+        nama_panggilan: { type: string, example: Ais }
+        email: { type: string, format: email, example: ais@example.com }
+    Sesi:
+      type: object
+      required: [token, user]
+      properties:
+        token: { type: string, example: 1|AbCdEf }
+        user: { $ref: '#/components/schemas/User' }
+    Pesan:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
+    KesalahanIsian:
+      type: object
+      required: [message, errors]
+      properties:
+        message: { type: string, example: Email ini sudah terdaftar. }
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items: { type: string }
+          example: { email: [Email ini sudah terdaftar.] }
+    Konten:
+      type: object
+      required: [sumber, artikel, kartu_mitos, soal_kuis, pilihan_kuis, istilah]
+      properties:
+        sumber: { type: array, items: { $ref: '#/components/schemas/Sumber' } }
+        artikel: { type: array, items: { $ref: '#/components/schemas/Artikel' } }
+        kartu_mitos: { type: array, items: { $ref: '#/components/schemas/KartuMitos' } }
+        soal_kuis: { type: array, items: { $ref: '#/components/schemas/SoalKuis' } }
+        pilihan_kuis: { type: array, items: { $ref: '#/components/schemas/PilihanKuis' } }
+        istilah: { type: array, items: { $ref: '#/components/schemas/Istilah' } }
+    Sumber:
+      type: object
+      required: [id, sitasi, url, disahkan_oleh]
+      properties:
+        id: { type: string }
+        sitasi: { type: string }
+        url: { type: string }
+        disahkan_oleh: { type: string, nullable: true, description: Kosong berarti masih draf }
+    Artikel:
+      type: object
+      required: [id, judul, kategori, target, durasi_menit, isi, sumber, jalur_id, terkait_id]
+      properties:
+        id: { type: string }
+        judul: { type: string }
+        kategori: { type: string, enum: [EDUKASI, RAWAT_DIRI] }
+        target: { type: string, enum: [SEMUA, LAKI_LAKI, PEREMPUAN] }
+        durasi_menit: { type: integer, nullable: true }
+        isi: { type: string }
+        sumber: { type: string }
+        jalur_id: { type: string, nullable: true, description: 'L1-L4, P1-P4, S1, atau S2' }
+        terkait_id: { type: string, nullable: true }
+    KartuMitos:
+      type: object
+      required: [id, urutan, pernyataan, fakta, penjelasan, sumber_id, artikel_id]
+      properties:
+        id: { type: string }
+        urutan: { type: integer }
+        pernyataan: { type: string }
+        fakta: { type: boolean }
+        penjelasan: { type: string }
+        sumber_id: { type: string }
+        artikel_id: { type: string, nullable: true }
+    SoalKuis:
+      type: object
+      required: [id, urutan, pertanyaan, penjelasan, sumber_id, artikel_id]
+      properties:
+        id: { type: string }
+        urutan: { type: integer }
+        pertanyaan: { type: string }
+        penjelasan: { type: string }
+        sumber_id: { type: string }
+        artikel_id: { type: string, nullable: true }
+    PilihanKuis:
+      type: object
+      required: [id, soal_id, urutan, teks, benar]
+      properties:
+        id: { type: string }
+        soal_id: { type: string }
+        urutan: { type: integer }
+        teks: { type: string }
+        benar: { type: boolean }
+    Istilah:
+      type: object
+      required: [id, nama, penjelasan, artikel_id]
+      properties:
+        id: { type: string }
+        nama: { type: string }
+        penjelasan: { type: string }
+        artikel_id: { type: string, nullable: true }
